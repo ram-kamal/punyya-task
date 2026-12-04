@@ -98,6 +98,78 @@ public class AuthService : IAuthService
         };
     }
 
+    public async Task<(bool Success, string Message)> ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 4)
+        {
+            return (false, "New password must be at least 4 characters long.");
+        }
+
+        var user = await _dbContext.Users.FindAsync(new object[] { userId }, cancellationToken);
+        if (user == null)
+        {
+            return (false, "User account not found.");
+        }
+
+        return await VerifyAndApplyPasswordUpdateAsync(user, currentPassword, newPassword, cancellationToken);
+    }
+
+    public async Task<(bool Success, string Message)> ResetPasswordWithCurrentAsync(
+        string identifier,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(identifier))
+        {
+            return (false, "Username or email is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 4)
+        {
+            return (false, "New password must be at least 4 characters long.");
+        }
+
+        var cleanIdentifier = identifier.Trim().ToLower();
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(
+                u => u.Email.ToLower() == cleanIdentifier ||
+                     (u.Username != null && u.Username.ToLower() == cleanIdentifier),
+                cancellationToken);
+
+        if (user == null)
+        {
+            return (false, "Invalid username/email or current password.");
+        }
+
+        return await VerifyAndApplyPasswordUpdateAsync(user, currentPassword, newPassword, cancellationToken);
+    }
+
+    private async Task<(bool Success, string Message)> VerifyAndApplyPasswordUpdateAsync(
+        User user,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken)
+    {
+        if (!user.IsActive)
+        {
+            return (false, "This account is suspended or inactive. Please contact your system administrator.");
+        }
+
+        if (!VerifyPassword(currentPassword, user.PasswordHash))
+        {
+            return (false, "Current password is incorrect.");
+        }
+
+        user.PasswordHash = HashPassword(newPassword);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return (true, "Password updated successfully.");
+    }
+
     public string HashPassword(string password)
     {
         return BCrypt.Net.BCrypt.HashPassword(password);

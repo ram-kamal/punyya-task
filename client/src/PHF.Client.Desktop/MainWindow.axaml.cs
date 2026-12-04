@@ -60,7 +60,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<AdminLeaveStaffSummaryViewModel> _leaveSummaries = new();
 
     public static readonly string CurrentAppVersion = 
-        System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.3";
+        System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.4";
     private AppVersionDto? _availableUpdate = null;
 
     private string _reportSubTab = "attendance";
@@ -84,6 +84,7 @@ public partial class MainWindow : Window
     private string _timesheetPeriod = "today";
     private Guid? _editStaffTargetId = null;
     private Guid? _resetPasswordTargetId = null;
+    private string? _currentSessionPassword = null;
 
     private DispatcherTimer? _autoRefreshTimer;
     private int _autoRefreshTicks = 0;
@@ -1375,6 +1376,8 @@ public partial class MainWindow : Window
             if (response != null && response.User != null)
             {
                 _currentUser = response.User;
+                _currentSessionPassword = password;
+                SetPasswordMask(TxtLoginPassword, BtnToggleLoginPassword, masked: true, "👁 Show", "🙈 Hide");
 
                 // Sync work mode and station identifier with user profile
                 bool isRemoteWfh = _currentUser.WorkMode == "REMOTE_WFH" || _currentUser.WorkMode == "HYBRID";
@@ -2472,6 +2475,7 @@ public partial class MainWindow : Window
             TxtEditStaffUsername.Text = member.Username ?? string.Empty;
             TxtEditStaffStationId.Text = member.StationId ?? string.Empty;
             TxtEditStaffPassword.Text = string.Empty;
+            SetPasswordMask(TxtEditStaffPassword, BtnToggleEditStaffPassword, masked: true);
             ChkEditStaffIsActive.IsChecked = member.IsActive;
             TxtEditStaffError.IsVisible = false;
 
@@ -2545,9 +2549,15 @@ public partial class MainWindow : Window
                 NewPassword = string.IsNullOrWhiteSpace(newPassword) ? null : newPassword
             });
 
+            var updatedStaffId = _editStaffTargetId.Value;
             TxtEditStaffPassword.Text = string.Empty;
             EditStaffModal.IsVisible = false;
             _editStaffTargetId = null;
+            if (!string.IsNullOrWhiteSpace(newPassword) && _currentUser?.Id == updatedStaffId)
+            {
+                var (savedUser, _, remember) = CredentialStorage.LoadCredentials();
+                SyncLocalWorkstationPassword(_currentUser.Email, newPassword, remember && !string.IsNullOrWhiteSpace(savedUser));
+            }
             ShowToast("✓ Profile Updated", $"{fullName}'s profile was updated.");
             await LoadStaffDirectoryAsync(silent: true);
         }
@@ -2568,6 +2578,7 @@ public partial class MainWindow : Window
             _resetPasswordTargetId = staffId;
             TxtResetPasswordTargetInfo.Text = $"Target: {member.FullName} ({member.Email})";
             TxtResetPasswordNewPassword.Text = string.Empty;
+            SetPasswordMask(TxtResetPasswordNewPassword, BtnToggleAdminResetPassword, masked: false);
             TxtResetPasswordError.IsVisible = false;
             ResetStaffPasswordModal.IsVisible = true;
             TxtResetPasswordNewPassword.Focus();
@@ -2596,9 +2607,15 @@ public partial class MainWindow : Window
 
         try
         {
-            await _apiClient.ResetStaffPasswordAsync(_resetPasswordTargetId.Value, newPassword);
+            var targetId = _resetPasswordTargetId.Value;
+            await _apiClient.ResetStaffPasswordAsync(targetId, newPassword);
             ResetStaffPasswordModal.IsVisible = false;
             _resetPasswordTargetId = null;
+            if (_currentUser?.Id == targetId)
+            {
+                var (savedUser, _, remember) = CredentialStorage.LoadCredentials();
+                SyncLocalWorkstationPassword(_currentUser.Email, newPassword, remember && !string.IsNullOrWhiteSpace(savedUser));
+            }
             ShowToast("🔑 Password Reset", "New temporary credentials saved.");
         }
         catch (Exception ex)
@@ -3155,6 +3172,9 @@ public partial class MainWindow : Window
         _engine.Stop();
         _syncWorker.Stop();
         _apiClient.Logout();
+        _currentUser = null;
+        _currentSessionPassword = null;
+        MyPasswordModal.IsVisible = false;
         _tasks.Clear();
         _leaves.Clear();
         _workforce.Clear();
@@ -3181,6 +3201,7 @@ public partial class MainWindow : Window
         ViewReports.IsVisible = false;
 
         // Reload remembered credentials into textboxes
+        SetPasswordMask(TxtLoginPassword, BtnToggleLoginPassword, masked: true, "👁 Show", "🙈 Hide");
         var (savedUser, savedPass, remember) = CredentialStorage.LoadCredentials();
         if (remember && !string.IsNullOrEmpty(savedUser))
         {
@@ -3513,6 +3534,298 @@ exit 0
         }
 
         PerformFullAppShutdown();
+    }
+
+    #endregion
+
+    #region Account & Password Viewing / Self-Service Reset
+
+    private static void SetPasswordMask(TextBox input, Button toggleBtn, bool masked, string showLabel = "👁", string hideLabel = "🙈")
+    {
+        input.PasswordChar = masked ? '•' : '\0';
+        toggleBtn.Content = masked ? showLabel : hideLabel;
+    }
+
+    private static void TogglePasswordMask(TextBox input, Button toggleBtn, string showLabel = "👁", string hideLabel = "🙈")
+    {
+        var currentlyMasked = input.PasswordChar != '\0';
+        SetPasswordMask(input, toggleBtn, masked: !currentlyMasked, showLabel, hideLabel);
+    }
+
+    private string? ResolveViewableSavedPassword()
+    {
+        var (savedUser, savedPass, remember) = CredentialStorage.LoadCredentials();
+
+        if (_apiClient.IsAuthenticated && _currentUser != null)
+        {
+            if (!string.IsNullOrEmpty(_currentSessionPassword))
+            {
+                return _currentSessionPassword;
+            }
+
+            if (remember && !string.IsNullOrEmpty(savedPass) &&
+                (string.Equals(savedUser, _currentUser.Email, StringComparison.OrdinalIgnoreCase) ||
+                 (!string.IsNullOrWhiteSpace(_currentUser.Username) && string.Equals(savedUser, _currentUser.Username, StringComparison.OrdinalIgnoreCase))))
+            {
+                return savedPass;
+            }
+
+            return null;
+        }
+
+        // Logged-out LoginModal context
+        if (!string.IsNullOrEmpty(TxtLoginPassword.Text))
+        {
+            return TxtLoginPassword.Text;
+        }
+
+        return remember && !string.IsNullOrEmpty(savedPass) ? savedPass : null;
+    }
+
+    private void SyncLocalWorkstationPassword(string identifier, string newPassword, bool saveToVault)
+    {
+        if (_apiClient.IsAuthenticated)
+        {
+            _currentSessionPassword = newPassword;
+        }
+
+        if (saveToVault && !string.IsNullOrWhiteSpace(identifier))
+        {
+            var (existingUser, _, existingRemember) = CredentialStorage.LoadCredentials();
+            var saveUser = !string.IsNullOrWhiteSpace(existingUser) && existingRemember &&
+                           _currentUser != null &&
+                           (string.Equals(existingUser, _currentUser.Email, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(existingUser, _currentUser.Username, StringComparison.OrdinalIgnoreCase))
+                ? existingUser
+                : identifier.Trim();
+
+            CredentialStorage.SaveCredentials(saveUser, newPassword, true);
+            TxtLoginEmail.Text = saveUser;
+            TxtLoginPassword.Text = newPassword;
+            ChkRememberCredentials.IsChecked = true;
+        }
+        else if (!_apiClient.IsAuthenticated)
+        {
+            TxtLoginPassword.Text = newPassword;
+        }
+    }
+
+    private void OpenMyPasswordModal(bool fromLoginScreen)
+    {
+        TxtMyPasswordError.IsVisible = false;
+        TxtMyPasswordSuccess.IsVisible = false;
+
+        var (savedUser, savedPass, remember) = CredentialStorage.LoadCredentials();
+        var viewablePass = ResolveViewableSavedPassword();
+
+        if (!fromLoginScreen && _apiClient.IsAuthenticated && _currentUser != null)
+        {
+            TxtMyPasswordModalTitle.Text = "Account & Password";
+            var handle = string.IsNullOrWhiteSpace(_currentUser.Username)
+                ? _currentUser.Email
+                : $"{_currentUser.Username} • {_currentUser.Email}";
+            TxtMyPasswordModalSubtitle.Text = $"{_currentUser.FullName} ({handle})";
+            PnlSelfResetIdentifier.IsVisible = false;
+            TxtSelfResetIdentifier.Text = _currentUser.Email;
+            ChkUpdateRememberedPassword.IsChecked = remember || string.IsNullOrEmpty(savedUser);
+        }
+        else
+        {
+            TxtMyPasswordModalTitle.Text = "View Saved or Reset Password";
+            TxtMyPasswordModalSubtitle.Text = "View your remembered password or verify current password to set a new one";
+            PnlSelfResetIdentifier.IsVisible = true;
+            TxtSelfResetIdentifier.Text = !string.IsNullOrWhiteSpace(TxtLoginEmail.Text)
+                ? TxtLoginEmail.Text.Trim()
+                : savedUser;
+            ChkUpdateRememberedPassword.IsChecked = ChkRememberCredentials.IsChecked == true || remember;
+        }
+
+        if (!string.IsNullOrEmpty(viewablePass))
+        {
+            TxtSavedPasswordDisplay.Text = viewablePass;
+            TxtSavedPasswordStatus.Text = !string.IsNullOrEmpty(_currentSessionPassword)
+                ? "Active session password"
+                : "Stored in encrypted vault";
+            TxtSavedPasswordStatus.Foreground = new SolidColorBrush(Color.FromRgb(52, 199, 89));
+            BtnToggleSavedPassword.IsEnabled = true;
+            BtnCopySavedPassword.IsEnabled = true;
+            BtnFillCurrentSavedPassword.IsVisible = true;
+        }
+        else
+        {
+            TxtSavedPasswordDisplay.Text = string.Empty;
+            TxtSavedPasswordStatus.Text = "Not saved locally on this device";
+            TxtSavedPasswordStatus.Foreground = new SolidColorBrush(Color.FromRgb(255, 159, 10));
+            BtnToggleSavedPassword.IsEnabled = false;
+            BtnCopySavedPassword.IsEnabled = false;
+            BtnFillCurrentSavedPassword.IsVisible = false;
+        }
+
+        TxtSelfResetCurrentPassword.Text = string.Empty;
+        TxtSelfResetNewPassword.Text = string.Empty;
+        TxtSelfResetConfirmPassword.Text = string.Empty;
+
+        SetPasswordMask(TxtSavedPasswordDisplay, BtnToggleSavedPassword, masked: true, "👁 Show", "🙈 Hide");
+        SetPasswordMask(TxtSelfResetCurrentPassword, BtnToggleSelfResetCurrent, masked: true);
+        SetPasswordMask(TxtSelfResetNewPassword, BtnToggleSelfResetNew, masked: true);
+        SetPasswordMask(TxtSelfResetConfirmPassword, BtnToggleSelfResetConfirm, masked: true);
+
+        BtnSubmitMyPasswordReset.IsEnabled = true;
+        BtnSubmitMyPasswordReset.Content = "Save & Reset Password 🔑";
+        MyPasswordModal.IsVisible = true;
+    }
+
+    private void BtnToggleLoginPassword_Click(object? sender, RoutedEventArgs e)
+        => TogglePasswordMask(TxtLoginPassword, BtnToggleLoginPassword, "👁 Show", "🙈 Hide");
+
+    private void BtnToggleEditStaffPassword_Click(object? sender, RoutedEventArgs e)
+        => TogglePasswordMask(TxtEditStaffPassword, BtnToggleEditStaffPassword);
+
+    private void BtnToggleAdminResetPassword_Click(object? sender, RoutedEventArgs e)
+        => TogglePasswordMask(TxtResetPasswordNewPassword, BtnToggleAdminResetPassword);
+
+    private void BtnOpenMyPassword_Click(object? sender, RoutedEventArgs e)
+        => OpenMyPasswordModal(fromLoginScreen: !_apiClient.IsAuthenticated);
+
+    private void BtnOpenLoginResetPassword_Click(object? sender, RoutedEventArgs e)
+        => OpenMyPasswordModal(fromLoginScreen: true);
+
+    private void BtnCloseMyPasswordModal_Click(object? sender, RoutedEventArgs e)
+    {
+        MyPasswordModal.IsVisible = false;
+        SetPasswordMask(TxtSavedPasswordDisplay, BtnToggleSavedPassword, masked: true, "👁 Show", "🙈 Hide");
+        TxtSelfResetCurrentPassword.Text = string.Empty;
+        TxtSelfResetNewPassword.Text = string.Empty;
+        TxtSelfResetConfirmPassword.Text = string.Empty;
+    }
+
+    private void BtnToggleSavedPassword_Click(object? sender, RoutedEventArgs e)
+        => TogglePasswordMask(TxtSavedPasswordDisplay, BtnToggleSavedPassword, "👁 Show", "🙈 Hide");
+
+    private async void BtnCopySavedPassword_Click(object? sender, RoutedEventArgs e)
+    {
+        var pass = TxtSavedPasswordDisplay.Text;
+        if (string.IsNullOrEmpty(pass)) return;
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard != null)
+            {
+                await clipboard.SetTextAsync(pass);
+                ShowToast("📋 Password Copied", "Your password has been copied to the clipboard.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Clipboard] Copy failed: {ex.Message}");
+        }
+    }
+
+    private void BtnFillCurrentSavedPassword_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(TxtSavedPasswordDisplay.Text))
+        {
+            TxtSelfResetCurrentPassword.Text = TxtSavedPasswordDisplay.Text;
+            TxtSelfResetNewPassword.Focus();
+        }
+    }
+
+    private void BtnToggleSelfResetCurrent_Click(object? sender, RoutedEventArgs e)
+        => TogglePasswordMask(TxtSelfResetCurrentPassword, BtnToggleSelfResetCurrent);
+
+    private void BtnToggleSelfResetNew_Click(object? sender, RoutedEventArgs e)
+        => TogglePasswordMask(TxtSelfResetNewPassword, BtnToggleSelfResetNew);
+
+    private void BtnToggleSelfResetConfirm_Click(object? sender, RoutedEventArgs e)
+        => TogglePasswordMask(TxtSelfResetConfirmPassword, BtnToggleSelfResetConfirm);
+
+    private async void BtnSubmitMyPasswordReset_Click(object? sender, RoutedEventArgs e)
+    {
+        TxtMyPasswordError.IsVisible = false;
+        TxtMyPasswordSuccess.IsVisible = false;
+
+        var isLoggedIn = _apiClient.IsAuthenticated && _currentUser != null;
+        var identifier = isLoggedIn
+            ? _currentUser!.Email
+            : (TxtSelfResetIdentifier.Text?.Trim() ?? string.Empty);
+        var currentPassword = TxtSelfResetCurrentPassword.Text ?? string.Empty;
+        var newPassword = TxtSelfResetNewPassword.Text?.Trim() ?? string.Empty;
+        var confirmPassword = TxtSelfResetConfirmPassword.Text?.Trim() ?? string.Empty;
+
+        if (!isLoggedIn && string.IsNullOrWhiteSpace(identifier))
+        {
+            TxtMyPasswordError.Text = "Please enter your username or email.";
+            TxtMyPasswordError.IsVisible = true;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(currentPassword))
+        {
+            TxtMyPasswordError.Text = "Please enter your current password.";
+            TxtMyPasswordError.IsVisible = true;
+            return;
+        }
+
+        if (newPassword.Length < 4)
+        {
+            TxtMyPasswordError.Text = "New password must be at least 4 characters long.";
+            TxtMyPasswordError.IsVisible = true;
+            return;
+        }
+
+        if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+        {
+            TxtMyPasswordError.Text = "New password and confirmation do not match.";
+            TxtMyPasswordError.IsVisible = true;
+            return;
+        }
+
+        BtnSubmitMyPasswordReset.IsEnabled = false;
+        BtnSubmitMyPasswordReset.Content = "Updating Password...";
+
+        try
+        {
+            var (success, message) = isLoggedIn
+                ? await _apiClient.ChangePasswordAsync(currentPassword, newPassword)
+                : await _apiClient.SelfResetPasswordAsync(identifier, currentPassword, newPassword);
+
+            if (success)
+            {
+                var saveToVault = ChkUpdateRememberedPassword.IsChecked == true;
+                SyncLocalWorkstationPassword(identifier, newPassword, saveToVault);
+
+                TxtSavedPasswordDisplay.Text = newPassword;
+                TxtSavedPasswordStatus.Text = saveToVault ? "Updated & saved to vault" : "Updated for current session";
+                TxtSavedPasswordStatus.Foreground = new SolidColorBrush(Color.FromRgb(52, 199, 89));
+                BtnToggleSavedPassword.IsEnabled = true;
+                BtnCopySavedPassword.IsEnabled = true;
+                BtnFillCurrentSavedPassword.IsVisible = true;
+
+                TxtSelfResetCurrentPassword.Text = string.Empty;
+                TxtSelfResetNewPassword.Text = string.Empty;
+                TxtSelfResetConfirmPassword.Text = string.Empty;
+
+                TxtMyPasswordSuccess.Text = "✓ " + message;
+                TxtMyPasswordSuccess.IsVisible = true;
+                ShowToast("🔑 Password Updated", message);
+            }
+            else
+            {
+                TxtMyPasswordError.Text = message;
+                TxtMyPasswordError.IsVisible = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            TxtMyPasswordError.Text = $"Error: {ex.Message}";
+            TxtMyPasswordError.IsVisible = true;
+        }
+        finally
+        {
+            BtnSubmitMyPasswordReset.IsEnabled = true;
+            BtnSubmitMyPasswordReset.Content = "Save & Reset Password 🔑";
+        }
     }
 
     #endregion

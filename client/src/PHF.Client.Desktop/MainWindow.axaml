@@ -77,7 +77,7 @@
                                 <Button x:Name="BtnCheckUpdates" Classes="glass" Padding="8,3" CornerRadius="12" Margin="6,0,0,0" ToolTip.Tip="Click to check for application updates" Click="BtnCheckUpdates_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                         <TextBlock Text="🔄" FontSize="10" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TxtAppVersionPill" Text="v1.0.3" FontSize="10" FontWeight="Bold" Foreground="#2997FF" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="TxtAppVersionPill" Text="v1.0.4" FontSize="10" FontWeight="Bold" Foreground="#2997FF" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
@@ -97,12 +97,18 @@
                                       IsCheckedChanged="ChkAutoLaunchStartup_IsCheckedChanged" />
                         </Border>
 
-                        <Border Background="#1C1C1E" BorderBrush="#2C2C2E" BorderThickness="1" CornerRadius="10" Padding="10,5">
+                        <Button x:Name="BtnUserProfileAccount" Classes="glass" Padding="10,5" CornerRadius="10" Click="BtnOpenMyPassword_Click"
+                                ToolTip.Tip="Account &amp; Password — Click to view or reset your password"
+                                AutomationProperties.Name="Account Profile and Password Settings">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="👤" FontSize="12" Margin="0,0,6,0" />
                                 <TextBlock x:Name="TxtUserInfo" Text="Workstation Desk" FontWeight="SemiBold" FontSize="12" Foreground="#F5F5F7" />
                             </StackPanel>
-                        </Border>
+                        </Button>
+                        <Button x:Name="BtnMyPassword" Classes="glass" Content="🔑 Password" Click="BtnOpenMyPassword_Click"
+                                ToolTip.Tip="View saved password or reset your account password"
+                                AutomationProperties.Name="View or Reset Password"
+                                AutomationProperties.HelpText="Opens dialog to view your saved password or change your account password" />
                         <Button x:Name="BtnLogout" Classes="glass" Content="Sign Out" Click="BtnLogout_Click" />
                     </StackPanel>
                 </Grid>
@@ -1167,7 +1173,13 @@
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="Password" FontSize="11" Foreground="#86868B" />
-                        <TextBox x:Name="TxtLoginPassword" PasswordChar="•" AutomationProperties.Name="Password" AutomationProperties.HelpText="Enter account password" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox x:Name="TxtLoginPassword" Grid.Column="0" PasswordChar="•" AutomationProperties.Name="Password" AutomationProperties.HelpText="Enter account password" />
+                            <Button x:Name="BtnToggleLoginPassword" Grid.Column="1" Classes="glass" Content="👁 Show" Padding="10,7" Margin="6,0,0,0"
+                                    Click="BtnToggleLoginPassword_Click"
+                                    ToolTip.Tip="View or hide password"
+                                    AutomationProperties.Name="Show or Hide Password" />
+                        </Grid>
                     </StackPanel>
 
                     <!-- Remember Credentials Option -->
@@ -1193,6 +1205,10 @@
                     <TextBlock x:Name="TxtLoginError" Text="" FontSize="11" Foreground="#FF3B30" IsVisible="False" />
 
                     <Button x:Name="BtnDoLogin" Classes="primary" Content="Clock In &amp; Launch Desk" Height="38" HorizontalAlignment="Stretch" Click="BtnDoLogin_Click" />
+                    <Button x:Name="BtnOpenLoginResetPassword" Classes="glass" Content="🔑 View Saved / Reset Password" Height="34" HorizontalAlignment="Stretch"
+                            Click="BtnOpenLoginResetPassword_Click"
+                            AutomationProperties.Name="View Saved or Reset Password"
+                            AutomationProperties.HelpText="Opens the password viewing and reset dialog" />
                 </StackPanel>
             </Border>
         </Grid>
@@ -1594,11 +1610,17 @@
                             <TextBlock x:Name="LblEditStaffPassword" Grid.Column="0" Text="Reset / Change Password (Optional)" FontSize="11" Foreground="#86868B" VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1" Text="Leave blank to keep current" FontSize="10" Foreground="#6E6E73" VerticalAlignment="Center" />
                         </Grid>
-                        <TextBox x:Name="TxtEditStaffPassword" Watermark="Enter new password to change..." PasswordChar="•" TabIndex="7"
-                                 AutomationProperties.Name="Reset or Change Password (Optional)"
-                                 AutomationProperties.AutomationId="TxtEditStaffPassword"
-                                 AutomationProperties.LabeledBy="{Binding #LblEditStaffPassword}"
-                                 AutomationProperties.HelpText="Enter new password to change or leave blank to keep current password" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox x:Name="TxtEditStaffPassword" Grid.Column="0" Watermark="Enter new password to change..." PasswordChar="•" TabIndex="7"
+                                     AutomationProperties.Name="Reset or Change Password (Optional)"
+                                     AutomationProperties.AutomationId="TxtEditStaffPassword"
+                                     AutomationProperties.LabeledBy="{Binding #LblEditStaffPassword}"
+                                     AutomationProperties.HelpText="Enter new password to change or leave blank to keep current password" />
+                            <Button x:Name="BtnToggleEditStaffPassword" Grid.Column="1" Classes="glass" Content="👁" Padding="10,7" Margin="6,0,0,0"
+                                    Click="BtnToggleEditStaffPassword_Click"
+                                    ToolTip.Tip="Show or hide password"
+                                    AutomationProperties.Name="Show or Hide Staff New Password" />
+                        </Grid>
                     </StackPanel>
 
                     <CheckBox x:Name="ChkEditStaffIsActive" Content="Account Active (Allowed to log in and clock in)" IsChecked="True" FontSize="11.5" Margin="0,4,0,0" TabIndex="8"
@@ -1634,9 +1656,15 @@
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="New Temporary Password" FontSize="11" Foreground="#86868B" />
-                        <TextBox x:Name="TxtResetPasswordNewPassword" Watermark="Enter new secure password"
-                                 AutomationProperties.Name="New Temporary Password"
-                                 AutomationProperties.HelpText="Enter new secure temporary password" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox x:Name="TxtResetPasswordNewPassword" Grid.Column="0" Watermark="Enter new secure password"
+                                     AutomationProperties.Name="New Temporary Password"
+                                     AutomationProperties.HelpText="Enter new secure temporary password" />
+                            <Button x:Name="BtnToggleAdminResetPassword" Grid.Column="1" Classes="glass" Content="🙈" Padding="10,7" Margin="6,0,0,0"
+                                    Click="BtnToggleAdminResetPassword_Click"
+                                    ToolTip.Tip="Hide or show password"
+                                    AutomationProperties.Name="Show or Hide Temporary Password" />
+                        </Grid>
                     </StackPanel>
 
                     <TextBlock x:Name="TxtResetPasswordError" Text="" FontSize="11" Foreground="#FF3B30" IsVisible="False"
@@ -1650,6 +1678,128 @@
                         <Button Grid.Column="2" Classes="accentGreen" Content="Reset Key 🔑" HorizontalAlignment="Stretch" Click="BtnSubmitResetPassword_Click"
                                 AutomationProperties.Name="Confirm Reset Password"
                                 AutomationProperties.HelpText="Applies the new temporary password for the staff member" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Glass Modal Dialog: My Account & Password (View & Self-Service Reset) -->
+        <Grid x:Name="MyPasswordModal" IsVisible="False" Background="#D9000000" ZIndex="50" AutomationProperties.Name="My Account and Password Dialog">
+            <Border Background="#1C1C1E" BorderBrush="#38383A" BorderThickness="1.5" CornerRadius="18" Width="480" Padding="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 24 60 #99000000">
+                <StackPanel Spacing="14">
+                    <!-- Header -->
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Border Width="42" Height="42" CornerRadius="11" Margin="0,0,12,0" Background="#1E2997FF" BorderBrush="#402997FF" BorderThickness="1">
+                            <TextBlock Text="🔑" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtMyPasswordModalTitle" Text="Account &amp; Password" FontSize="16" FontWeight="Bold" Foreground="#F5F5F7" />
+                            <TextBlock x:Name="TxtMyPasswordModalSubtitle" Text="View your saved password or set a new one" FontSize="11.5" Foreground="#86868B" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Classes="glass" Content="✕" Padding="8,4" VerticalAlignment="Top" Click="BtnCloseMyPasswordModal_Click"
+                                AutomationProperties.Name="Close Password Dialog" />
+                    </Grid>
+
+                    <!-- Section 1: View Saved / Current Password -->
+                    <Border x:Name="PnlViewSavedPasswordCard" Background="#121214" BorderBrush="#2C2C2E" BorderThickness="1" CornerRadius="12" Padding="14">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="CURRENT SAVED PASSWORD" FontSize="10.5" FontWeight="Bold" Foreground="#2997FF" VerticalAlignment="Center" />
+                                <TextBlock x:Name="TxtSavedPasswordStatus" Grid.Column="1" Text="Stored in encrypted vault" FontSize="10" Foreground="#34C759" VerticalAlignment="Center" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto,Auto">
+                                <TextBox x:Name="TxtSavedPasswordDisplay" Grid.Column="0" IsReadOnly="True" PasswordChar="•"
+                                         Watermark="No password saved locally on this device"
+                                         AutomationProperties.Name="Current Saved Password"
+                                         AutomationProperties.HelpText="Displays your locally saved or active session password when revealed" />
+                                <Button x:Name="BtnToggleSavedPassword" Grid.Column="1" Classes="glass" Content="👁 Show" Padding="10,7" Margin="6,0,0,0"
+                                        Click="BtnToggleSavedPassword_Click"
+                                        AutomationProperties.Name="Show or Hide Saved Password" />
+                                <Button x:Name="BtnCopySavedPassword" Grid.Column="2" Classes="glass" Content="📋 Copy" Padding="10,7" Margin="6,0,0,0"
+                                        Click="BtnCopySavedPassword_Click"
+                                        AutomationProperties.Name="Copy Saved Password" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 2: Reset / Change Password -->
+                    <Border Background="#121214" BorderBrush="#2C2C2E" BorderThickness="1" CornerRadius="12" Padding="14">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="RESET / CHANGE PASSWORD" FontSize="10.5" FontWeight="Bold" Foreground="#E11D48" />
+
+                            <StackPanel x:Name="PnlSelfResetIdentifier" Spacing="4" IsVisible="False">
+                                <TextBlock x:Name="LblSelfResetIdentifier" Text="Username or Email" FontSize="11" Foreground="#86868B" />
+                                <TextBox x:Name="TxtSelfResetIdentifier" Watermark="employee@punnya.org"
+                                         AutomationProperties.Name="Username or Email"
+                                         AutomationProperties.LabeledBy="{Binding #LblSelfResetIdentifier}" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock x:Name="LblSelfResetCurrentPassword" Grid.Column="0" Text="Current Password" FontSize="11" Foreground="#86868B" VerticalAlignment="Center" />
+                                    <Button x:Name="BtnFillCurrentSavedPassword" Grid.Column="1" Classes="glass" Content="Use Saved" Padding="8,2" FontSize="10"
+                                            Click="BtnFillCurrentSavedPassword_Click" IsVisible="False"
+                                            ToolTip.Tip="Fill from your saved workstation password" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBox x:Name="TxtSelfResetCurrentPassword" Grid.Column="0" PasswordChar="•" Watermark="Enter current password"
+                                             AutomationProperties.Name="Current Password"
+                                             AutomationProperties.LabeledBy="{Binding #LblSelfResetCurrentPassword}" />
+                                    <Button x:Name="BtnToggleSelfResetCurrent" Grid.Column="1" Classes="glass" Content="👁" Padding="10,7" Margin="6,0,0,0"
+                                            Click="BtnToggleSelfResetCurrent_Click"
+                                            AutomationProperties.Name="Show or Hide Current Password" />
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="LblSelfResetNewPassword" Text="New Password" FontSize="11" Foreground="#86868B" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBox x:Name="TxtSelfResetNewPassword" Grid.Column="0" PasswordChar="•" Watermark="Enter new password (min 4 characters)"
+                                             AutomationProperties.Name="New Password"
+                                             AutomationProperties.LabeledBy="{Binding #LblSelfResetNewPassword}" />
+                                    <Button x:Name="BtnToggleSelfResetNew" Grid.Column="1" Classes="glass" Content="👁" Padding="10,7" Margin="6,0,0,0"
+                                            Click="BtnToggleSelfResetNew_Click"
+                                            AutomationProperties.Name="Show or Hide New Password" />
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="LblSelfResetConfirmPassword" Text="Confirm New Password" FontSize="11" Foreground="#86868B" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBox x:Name="TxtSelfResetConfirmPassword" Grid.Column="0" PasswordChar="•" Watermark="Re-enter new password"
+                                             AutomationProperties.Name="Confirm New Password"
+                                             AutomationProperties.LabeledBy="{Binding #LblSelfResetConfirmPassword}" />
+                                    <Button x:Name="BtnToggleSelfResetConfirm" Grid.Column="1" Classes="glass" Content="👁" Padding="10,7" Margin="6,0,0,0"
+                                            Click="BtnToggleSelfResetConfirm_Click"
+                                            AutomationProperties.Name="Show or Hide Confirm Password" />
+                                </Grid>
+                            </StackPanel>
+
+                            <CheckBox x:Name="ChkUpdateRememberedPassword" Content="Save new password to this workstation (Remember Me)"
+                                      IsChecked="True" Foreground="#CBD5E1" FontSize="11" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Help Note -->
+                    <Border Background="#14FF9F0A" BorderBrush="#35FF9F0A" BorderThickness="1" CornerRadius="10" Padding="10,8">
+                        <TextBlock Text="Forgot your current password and cannot see it above? Ask an Admin or Manager to reset your password in Staff Directory → 🔑 Pass."
+                                   FontSize="10.5" Foreground="#FCD34D" TextWrapping="Wrap" />
+                    </Border>
+
+                    <TextBlock x:Name="TxtMyPasswordError" Text="" FontSize="11" Foreground="#FF3B30" IsVisible="False" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Assertive" />
+                    <TextBlock x:Name="TxtMyPasswordSuccess" Text="" FontSize="11" Foreground="#34C759" IsVisible="False" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" />
+
+                    <!-- Footer Buttons -->
+                    <Grid ColumnDefinitions="*,10,*">
+                        <Button Grid.Column="0" Classes="glass" Content="Close" HorizontalAlignment="Stretch" Click="BtnCloseMyPasswordModal_Click"
+                                AutomationProperties.Name="Close Password Dialog" />
+                        <Button x:Name="BtnSubmitMyPasswordReset" Grid.Column="2" Classes="primary" Content="Save &amp; Reset Password 🔑" HorizontalAlignment="Stretch"
+                                Click="BtnSubmitMyPasswordReset_Click"
+                                AutomationProperties.Name="Save and Reset Password" />
                     </Grid>
                 </StackPanel>
             </Border>
@@ -1854,7 +2004,7 @@
                                     <TextBlock Text="RECOMMENDED" FontSize="9" FontWeight="Bold" Foreground="#FDA4AF" />
                                 </Border>
                             </StackPanel>
-                            <TextBlock x:Name="TxtAppUpdateVersion" Text="Version 1.0.3 is ready to install (Current: v1.0.2)" FontSize="12" Foreground="#2997FF" Margin="0,3,0,0" FontWeight="SemiBold" />
+                            <TextBlock x:Name="TxtAppUpdateVersion" Text="Version 1.0.4 is ready to install (Current: v1.0.3)" FontSize="12" Foreground="#2997FF" Margin="0,3,0,0" FontWeight="SemiBold" />
                         </StackPanel>
                         <Button Grid.Column="2" Classes="glass" Content="✕" Click="BtnDismissUpdateModal_Click" Padding="8,4" VerticalAlignment="Top" ToolTip.Tip="Remind me later" />
                     </Grid>

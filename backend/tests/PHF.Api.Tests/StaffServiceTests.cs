@@ -321,5 +321,100 @@ public class StaffServiceTests
         Assert.NotNull(userInDb);
         Assert.Equal("MONITOR", userInDb.Role);
     }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithValidCurrentPassword_UpdatesHashAndAllowsNewLogin()
+    {
+        // Arrange
+        using var context = CreateInMemoryDbContext();
+        var authService = new AuthService(context, CreateMockConfiguration());
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            FullName = "Test User",
+            Email = "testuser@punnya.org",
+            Username = "testuser",
+            PasswordHash = authService.HashPassword("OldPass@123"),
+            Role = "EMPLOYEE",
+            IsActive = true
+        };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+
+        // Act
+        var (success, message) = await authService.ChangePasswordAsync(user.Id, "OldPass@123", "NewPass@456");
+
+        // Assert
+        Assert.True(success, message);
+        Assert.Null(await authService.LoginAsync(new LoginRequest { Email = "testuser", Password = "OldPass@123" }));
+        Assert.NotNull(await authService.LoginAsync(new LoginRequest { Email = "testuser", Password = "NewPass@456" }));
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithWrongCurrentPassword_ReturnsFailure()
+    {
+        // Arrange
+        using var context = CreateInMemoryDbContext();
+        var authService = new AuthService(context, CreateMockConfiguration());
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            FullName = "Test User",
+            Email = "wrongpass@punnya.org",
+            Username = "wrongpass",
+            PasswordHash = authService.HashPassword("Correct@123"),
+            Role = "EMPLOYEE",
+            IsActive = true
+        };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+
+        // Act
+        var (success, message) = await authService.ChangePasswordAsync(user.Id, "Wrong@999", "NewPass@456");
+
+        // Assert
+        Assert.False(success);
+        Assert.Contains("incorrect", message, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(await authService.LoginAsync(new LoginRequest { Email = "wrongpass", Password = "Correct@123" }));
+    }
+
+    [Fact]
+    public async Task ResetPasswordWithCurrentAsync_ByUsername_UpdatesPasswordAndRejectsInactiveUser()
+    {
+        // Arrange
+        using var context = CreateInMemoryDbContext();
+        var authService = new AuthService(context, CreateMockConfiguration());
+        var activeUser = new User
+        {
+            Id = Guid.NewGuid(),
+            FullName = "Active Staff",
+            Email = "active@punnya.org",
+            Username = "active_staff",
+            PasswordHash = authService.HashPassword("Init@123"),
+            Role = "EMPLOYEE",
+            IsActive = true
+        };
+        var inactiveUser = new User
+        {
+            Id = Guid.NewGuid(),
+            FullName = "Suspended Staff",
+            Email = "suspended@punnya.org",
+            Username = "suspended_staff",
+            PasswordHash = authService.HashPassword("Init@123"),
+            Role = "EMPLOYEE",
+            IsActive = false
+        };
+        context.Users.AddRange(activeUser, inactiveUser);
+        await context.SaveChangesAsync();
+
+        // Act
+        var activeResult = await authService.ResetPasswordWithCurrentAsync("active_staff", "Init@123", "Updated@789");
+        var inactiveResult = await authService.ResetPasswordWithCurrentAsync("suspended@punnya.org", "Init@123", "Updated@789");
+
+        // Assert
+        Assert.True(activeResult.Success, activeResult.Message);
+        Assert.NotNull(await authService.LoginAsync(new LoginRequest { Email = "active@punnya.org", Password = "Updated@789" }));
+        Assert.False(inactiveResult.Success);
+    }
 }
 

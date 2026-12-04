@@ -110,6 +110,84 @@ public class ApiClient
         return auth;
     }
 
+    public Task<(bool Success, string Message)> ChangePasswordAsync(
+        string currentPassword,
+        string newPassword,
+        CancellationToken ct = default)
+    {
+        return PostAuthPasswordUpdateAsync("/api/v1/auth/change-password", new ChangePasswordRequest
+        {
+            CurrentPassword = currentPassword,
+            NewPassword = newPassword
+        }, ct);
+    }
+
+    public Task<(bool Success, string Message)> SelfResetPasswordAsync(
+        string identifier,
+        string currentPassword,
+        string newPassword,
+        CancellationToken ct = default)
+    {
+        return PostAuthPasswordUpdateAsync("/api/v1/auth/reset-password", new SelfResetPasswordRequest
+        {
+            Identifier = identifier,
+            CurrentPassword = currentPassword,
+            NewPassword = newPassword
+        }, ct);
+    }
+
+    private async Task<(bool Success, string Message)> PostAuthPasswordUpdateAsync<TRequest>(
+        string endpoint,
+        TRequest payload,
+        CancellationToken ct)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync(endpoint, payload, _jsonOptions, ct);
+            string? serverMessage = null;
+            try
+            {
+                var body = await response.Content.ReadFromJsonAsync<Dictionary<string, object>>(_jsonOptions, ct);
+                if (body != null && body.TryGetValue("message", out var msgObj) && msgObj != null)
+                {
+                    serverMessage = msgObj.ToString();
+                }
+            }
+            catch { }
+
+            if (response.IsSuccessStatusCode)
+            {
+                return (true, string.IsNullOrWhiteSpace(serverMessage) ? "Password updated successfully." : serverMessage);
+            }
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                return (false, "Session expired or unauthorized. Please sign in again.");
+            }
+
+            if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            {
+                return (false, "Too many attempts. Please wait a minute and try again.");
+            }
+
+            return (false, !string.IsNullOrWhiteSpace(serverMessage)
+                ? serverMessage
+                : $"Password update failed ({(int)response.StatusCode}).");
+        }
+        catch (HttpRequestException ex)
+        {
+            return (false, $"Network error: {ex.Message}");
+        }
+        catch (TaskCanceledException)
+        {
+            return (false, "Request timed out while contacting the server.");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
     public async Task<List<TaskResponseDto>> GetAssignedTasksAsync(
         Guid? assignedTo = null, 
         string? stationId = null, 

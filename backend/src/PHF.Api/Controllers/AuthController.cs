@@ -53,4 +53,47 @@ public class AuthController : ControllerBase
 
         return Ok(profile);
     }
+
+    [Authorize]
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(userIdClaim) || !Guid.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var (success, message) = await _authService.ChangePasswordAsync(
+            userId,
+            request.CurrentPassword,
+            request.NewPassword,
+            cancellationToken);
+
+        if (!success)
+        {
+            return BadRequest(new { message });
+        }
+
+        return Ok(new { success = true, message });
+    }
+
+    [EnableRateLimiting("AuthRateLimit")]
+    [AllowAnonymous]
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> SelfResetPassword([FromBody] SelfResetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var (success, message) = await _authService.ResetPasswordWithCurrentAsync(
+            request.Identifier,
+            request.CurrentPassword,
+            request.NewPassword,
+            cancellationToken);
+
+        if (!success)
+        {
+            return BadRequest(new { message });
+        }
+
+        return Ok(new { success = true, message });
+    }
 }

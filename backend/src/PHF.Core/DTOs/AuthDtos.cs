@@ -30,3 +30,26 @@ public record UserProfileDto
     public string WorkMode { get; init; } = "IN_OFFICE";
     public string? StationId { get; init; }
 }
+
+public record ChangePasswordRequest
+{
+    [Required]
+    public string CurrentPassword { get; init; } = string.Empty;
+
+    [Required]
+    [MinLength(4)]
+    public string NewPassword { get; init; } = string.Empty;
+}
+
+public record SelfResetPasswordRequest
+{
+    [Required]
+    public string Identifier { get; init; } = string.Empty; // Email or Username
+
+    [Required]
+    public string CurrentPassword { get; init; } = string.Empty;
+
+    [Required]
+    [MinLength(4)]
+    public string NewPassword { get; init; } = string.Empty;
+}
