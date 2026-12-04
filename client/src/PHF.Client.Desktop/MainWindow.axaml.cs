@@ -85,6 +85,9 @@ public partial class MainWindow : Window
     private Guid? _editStaffTargetId = null;
     private Guid? _resetPasswordTargetId = null;
     private string? _currentSessionPassword = null;
+    private bool _isCheckingForUpdates = false;
+    private bool _isDownloadingUpdate = false;
+    private DateTime? _updateDismissedUntilUtc = null;
 
     private DispatcherTimer? _autoRefreshTimer;
     private int _autoRefreshTicks = 0;
@@ -146,6 +149,7 @@ public partial class MainWindow : Window
         // Hook engine telemetry updates
         _engine.FocusChanged += OnForegroundFocusChanged;
         _syncWorker.OnBatchSynced += OnBatchSynced;
+        _syncWorker.OnUpdatePushReceived += OnHeartbeatUpdatePushReceived;
         _realtimeClient.OnTaskAssigned += OnRealtimeTaskAssigned;
         _realtimeClient.OnTaskStatusChanged += OnRealtimeTaskStatusChanged;
         _realtimeClient.OnWorkstationEventReceived += OnRealtimeWorkstationEventReceived;
@@ -365,7 +369,10 @@ public partial class MainWindow : Window
 
         await LoadAssignedTasksAsync();
         await LoadCurrentShiftStatusAsync();
+        _ = CheckForAppUpdatesAsync(showNoUpdateToast: false);
 
+        _autoRefreshTimer?.Stop();
+        _autoRefreshTicks = 0;
         _autoRefreshTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromSeconds(20)
@@ -382,6 +389,11 @@ public partial class MainWindow : Window
                 else if (_currentTab == "WORKFORCE")
                 {
                     await LoadWorkforceFleetAsync(silent: true);
+                }
+
+                if (!_realtimeClient.IsConnected && _apiClient.IsAuthenticated)
+                {
+                    _ = _realtimeClient.StartAsync(_stationId, _currentUser?.Id.ToString());
                 }
             }
             catch (Exception ex)
@@ -585,7 +597,7 @@ public partial class MainWindow : Window
 
                 if (evt.EventType == "APP_UPDATE")
                 {
-                    await CheckForAppUpdatesAsync(showNoUpdateToast: false);
+                    await CheckForAppUpdatesAsync(showNoUpdateToast: false, forceShow: true);
                     return;
                 }
 
@@ -3169,6 +3181,7 @@ public partial class MainWindow : Window
         }
 
         StopShiftClock();
+        _autoRefreshTimer?.Stop();
         _engine.Stop();
         _syncWorker.Stop();
         _apiClient.Logout();
@@ -3293,8 +3306,24 @@ public partial class MainWindow : Window
 
     #region In-App Auto Update & Self-Patcher
 
-    private async Task CheckForAppUpdatesAsync(bool showNoUpdateToast = false)
+    private void OnHeartbeatUpdatePushReceived(string? latestVersion, bool isExplicitPush)
     {
+        if (!isExplicitPush && (string.IsNullOrWhiteSpace(latestVersion) || !IsNewerVersion(latestVersion, CurrentAppVersion)))
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(async () =>
+        {
+            await CheckForAppUpdatesAsync(showNoUpdateToast: false, forceShow: isExplicitPush);
+        });
+    }
+
+    private async Task CheckForAppUpdatesAsync(bool showNoUpdateToast = false, bool forceShow = false)
+    {
+        if (_isCheckingForUpdates || _isDownloadingUpdate) return;
+        _isCheckingForUpdates = true;
+
         try
         {
             var versionInfo = await _apiClient.CheckForUpdateAsync();
@@ -3306,6 +3335,11 @@ public partial class MainWindow : Window
 
             if (IsNewerVersion(versionInfo.LatestVersion, CurrentAppVersion))
             {
+                if (!forceShow && !showNoUpdateToast && _updateDismissedUntilUtc.HasValue && DateTime.UtcNow < _updateDismissedUntilUtc.Value)
+                {
+                    return;
+                }
+
                 _availableUpdate = versionInfo;
                 TxtAppUpdateVersion.Text = $"Version {versionInfo.LatestVersion} is ready to install (Current: v{CurrentAppVersion})";
                 if (!string.IsNullOrWhiteSpace(versionInfo.ReleaseNotes))
@@ -3323,6 +3357,7 @@ public partial class MainWindow : Window
                 {
                     WindowState = WindowState.Normal;
                 }
+                Topmost = false;
                 Topmost = true;
                 Show();
                 Activate();
@@ -3345,6 +3380,10 @@ public partial class MainWindow : Window
             {
                 ShowToast("Update Check Error", "Could not check for updates. Please verify your connection.");
             }
+        }
+        finally
+        {
+            _isCheckingForUpdates = false;
         }
     }
 
@@ -3386,7 +3425,9 @@ public partial class MainWindow : Window
             var cleanCurrent = current.Split('-')[0].TrimStart('v', 'V');
             if (Version.TryParse(cleanLatest, out var vLatest) && Version.TryParse(cleanCurrent, out var vCurrent))
             {
-                return vLatest > vCurrent;
+                var normLatest = new Version(vLatest.Major, Math.Max(0, vLatest.Minor), Math.Max(0, vLatest.Build), Math.Max(0, vLatest.Revision));
+                var normCurrent = new Version(vCurrent.Major, Math.Max(0, vCurrent.Minor), Math.Max(0, vCurrent.Build), Math.Max(0, vCurrent.Revision));
+                return normLatest > normCurrent;
             }
         }
         catch { }
@@ -3397,13 +3438,15 @@ public partial class MainWindow : Window
     {
         AppUpdateModal.IsVisible = false;
         Topmost = false;
+        _updateDismissedUntilUtc = DateTime.UtcNow.AddMinutes(30);
     }
 
     private async void BtnPerformUpdate_Click(object? sender, RoutedEventArgs e)
     {
         Topmost = false;
-        if (_availableUpdate == null) return;
+        if (_availableUpdate == null || _isDownloadingUpdate) return;
 
+        _isDownloadingUpdate = true;
         BtnPerformUpdate.IsEnabled = false;
         BtnDismissUpdate.IsEnabled = false;
         PnlUpdateProgress.IsVisible = true;
@@ -3411,50 +3454,37 @@ public partial class MainWindow : Window
 
         try
         {
-            var downloadUrl = _availableUpdate.DownloadUrl;
             var tempFilePath = Path.Combine(Path.GetTempPath(), $"PunnyaHeartDesk_v{_availableUpdate.LatestVersion}.exe");
+            var candidateUrls = new List<string>();
+            if (!string.IsNullOrWhiteSpace(_availableUpdate.DownloadUrl)) candidateUrls.Add(_availableUpdate.DownloadUrl);
+            if (!string.IsNullOrWhiteSpace(_availableUpdate.FallbackDownloadUrl) &&
+                !string.Equals(_availableUpdate.FallbackDownloadUrl, _availableUpdate.DownloadUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                candidateUrls.Add(_availableUpdate.FallbackDownloadUrl);
+            }
+
+            Exception? lastDownloadError = null;
+            var downloadedValid = false;
 
             using var httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-            HttpResponseMessage response;
-            try
+            foreach (var url in candidateUrls)
             {
-                response = await httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
-                if (!response.IsSuccessStatusCode && !string.IsNullOrWhiteSpace(_availableUpdate.FallbackDownloadUrl))
+                try
                 {
-                    response.Dispose();
-                    response = await httpClient.GetAsync(_availableUpdate.FallbackDownloadUrl, HttpCompletionOption.ResponseHeadersRead);
+                    await DownloadValidatedExecutableAsync(httpClient, url, tempFilePath);
+                    downloadedValid = true;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    lastDownloadError = ex;
+                    Debug.WriteLine($"[SelfUpdate] Download failed from {url}: {ex.Message}");
                 }
             }
-            catch when (!string.IsNullOrWhiteSpace(_availableUpdate.FallbackDownloadUrl))
+
+            if (!downloadedValid)
             {
-                response = await httpClient.GetAsync(_availableUpdate.FallbackDownloadUrl, HttpCompletionOption.ResponseHeadersRead);
-            }
-
-            response.EnsureSuccessStatusCode();
-
-            var totalBytes = response.Content.Headers.ContentLength ?? -1L;
-            var canReportProgress = totalBytes > 0;
-
-            await using (var contentStream = await response.Content.ReadAsStreamAsync())
-            await using (var fileStream = new FileStream(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                var buffer = new byte[81920];
-                long totalRead = 0;
-                int bytesRead;
-
-                while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
-                {
-                    await fileStream.WriteAsync(buffer, 0, bytesRead);
-                    totalRead += bytesRead;
-
-                    if (canReportProgress)
-                    {
-                        var percent = (int)Math.Round((double)totalRead / totalBytes * 100.0);
-                        PbUpdateProgress.Value = percent;
-                        TxtUpdatePercent.Text = $"{percent}%";
-                        TxtUpdateStatus.Text = $"Downloading update ({(totalRead / (1024.0 * 1024.0)):F1} MB / {(totalBytes / (1024.0 * 1024.0)):F1} MB)...";
-                    }
-                }
+                throw lastDownloadError ?? new InvalidOperationException("No valid update package could be downloaded.");
             }
 
             TxtUpdateStatus.Text = "Download complete! Applying update and restarting...";
@@ -3478,6 +3508,64 @@ public partial class MainWindow : Window
             BtnPerformUpdate.IsEnabled = true;
             BtnDismissUpdate.IsEnabled = true;
         }
+        finally
+        {
+            _isDownloadingUpdate = false;
+        }
+    }
+
+    private async Task DownloadValidatedExecutableAsync(HttpClient httpClient, string url, string destinationPath)
+    {
+        using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (!string.IsNullOrWhiteSpace(mediaType) && mediaType.Contains("text/html", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Download server returned an HTML page instead of the application binary ({url}).");
+        }
+
+        var totalBytes = response.Content.Headers.ContentLength ?? -1L;
+        var canReportProgress = totalBytes > 0;
+
+        await using (var contentStream = await response.Content.ReadAsStreamAsync())
+        await using (var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            var buffer = new byte[81920];
+            long totalRead = 0;
+            int bytesRead;
+
+            while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                await fileStream.WriteAsync(buffer, 0, bytesRead);
+                totalRead += bytesRead;
+
+                if (canReportProgress)
+                {
+                    var percent = (int)Math.Round((double)totalRead / totalBytes * 100.0);
+                    PbUpdateProgress.Value = percent;
+                    TxtUpdatePercent.Text = $"{percent}%";
+                    TxtUpdateStatus.Text = $"Downloading update ({(totalRead / (1024.0 * 1024.0)):F1} MB / {(totalBytes / (1024.0 * 1024.0)):F1} MB)...";
+                }
+            }
+        }
+
+        var info = new FileInfo(destinationPath);
+        if (!info.Exists || info.Length < 1024 * 1024)
+        {
+            throw new InvalidOperationException("Downloaded update file is incomplete or corrupted.");
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            await using var fs = new FileStream(destinationPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var magic = new byte[2];
+            var read = await fs.ReadAsync(magic, 0, 2);
+            if (read < 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
+            {
+                throw new InvalidOperationException("Downloaded file is not a valid Windows executable.");
+            }
+        }
     }
 
     private void ApplyInPlaceUpdateAndRestart(string newExePath)
@@ -3494,11 +3582,13 @@ public partial class MainWindow : Window
         {
             var updaterScript = Path.Combine(Path.GetTempPath(), "phf_self_updater.bat");
             var scriptContent = $@"@echo off
-chcp 65001 > NUL
 timeout /t 2 /nobreak > NUL
+set /a tries=0
 :retry
 copy /y ""{newExePath}"" ""{currentExePath}"" > NUL 2>&1
 if errorlevel 1 (
+    set /a tries+=1
+    if %tries% GEQ 25 goto fallback_launch
     timeout /t 1 /nobreak > NUL
     goto retry
 )
@@ -3506,14 +3596,21 @@ del ""{newExePath}"" > NUL 2>&1
 start """" ""{currentExePath}""
 del ""%~f0"" > NUL 2>&1
 exit
+:fallback_launch
+start """" ""{newExePath}""
+del ""%~f0"" > NUL 2>&1
+exit
 ";
-            File.WriteAllText(updaterScript, scriptContent, Encoding.UTF8);
+            // Write without UTF-8 BOM so cmd.exe parses line 1 (@echo off) cleanly
+            File.WriteAllText(updaterScript, scriptContent, new UTF8Encoding(false));
 
             Process.Start(new ProcessStartInfo
             {
-                FileName = updaterScript,
+                FileName = "cmd.exe",
+                Arguments = $"/c \"\"{updaterScript}\"\"",
                 CreateNoWindow = true,
-                UseShellExecute = false
+                WindowStyle = ProcessWindowStyle.Hidden,
+                UseShellExecute = true
             });
         }
         else

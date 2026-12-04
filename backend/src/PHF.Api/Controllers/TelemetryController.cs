@@ -12,10 +12,12 @@ namespace PHF.Api.Controllers;
 public class TelemetryController : ControllerBase
 {
     private readonly ITelemetryService _telemetryService;
+    private readonly IConfiguration _config;
 
-    public TelemetryController(ITelemetryService telemetryService)
+    public TelemetryController(ITelemetryService telemetryService, IConfiguration config)
     {
         _telemetryService = telemetryService;
+        _config = config;
     }
 
     [HttpPost("batch")]
@@ -71,7 +73,13 @@ public class TelemetryController : ControllerBase
         }
 
         await _telemetryService.ProcessHeartbeatAsync(heartbeat, cancellationToken);
-        return Ok(new { success = true });
+        var broadcastTs = AppController.LastBroadcastTimestampMs;
+        return Ok(new HeartbeatResponseDto
+        {
+            Success = true,
+            LatestAppVersion = _config["App:LatestVersion"] ?? "1.0.4",
+            UpdateBroadcastTimestampMs = broadcastTs > 0 ? broadcastTs : null
+        });
     }
 
     [Authorize(Roles = "ADMIN,MANAGER,MONITOR")]

@@ -19,9 +19,11 @@ public class TelemetrySyncWorker : IDisposable
     private string? _stationId;
     private string? _userFullName;
     private bool _isSyncing = false;
+    private long _lastHandledBroadcastTs = 0;
 
     public event Action<int, DateTime>? OnBatchSynced;
     public event Action<bool>? OnSyncStatusChanged;
+    public event Action<string?, bool>? OnUpdatePushReceived;
 
     public TelemetrySyncWorker(
         TamperProofDatabase database, 
@@ -175,7 +177,19 @@ public class TelemetrySyncWorker : IDisposable
             State = state
         };
 
-        await _apiClient.SendHeartbeatAsync(heartbeat);
+        var res = await _apiClient.SendHeartbeatWithSignalAsync(heartbeat);
+        if (res != null && res.Success)
+        {
+            if (res.UpdateBroadcastTimestampMs.HasValue && res.UpdateBroadcastTimestampMs.Value > _lastHandledBroadcastTs)
+            {
+                _lastHandledBroadcastTs = res.UpdateBroadcastTimestampMs.Value;
+                OnUpdatePushReceived?.Invoke(res.LatestAppVersion, true);
+            }
+            else if (!string.IsNullOrWhiteSpace(res.LatestAppVersion))
+            {
+                OnUpdatePushReceived?.Invoke(res.LatestAppVersion, false);
+            }
+        }
     }
 
     public void Dispose()

@@ -84,3 +84,10 @@ public record LiveWorkstationEventDto
     public string? ProcessName { get; init; }
     public string? TaskCode { get; init; }
 }
+
+public record HeartbeatResponseDto
+{
+    public bool Success { get; init; } = true;
+    public string? LatestAppVersion { get; init; }
+    public long? UpdateBroadcastTimestampMs { get; init; }
+}

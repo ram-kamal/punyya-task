@@ -1,5 +1,10 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Moq;
+using PHF.Api.Controllers;
 using PHF.Core.DTOs;
 using PHF.Core.Entities;
 using PHF.Core.Enums;
@@ -175,5 +180,59 @@ public class TelemetryServiceTests
         var st = stations.First(s => s.UserId == user.Id);
 
         Assert.Equal("ACTIVE", st.State);
+    }
+
+    [Fact]
+    public async Task BroadcastUpdate_UpdatesHeartbeatResponseSignalAndDispatchesEvent()
+    {
+        // Arrange
+        var configMock = new Mock<IConfiguration>();
+        configMock.Setup(c => c["App:LatestVersion"]).Returns("1.0.4");
+
+        var notifierMock = new Mock<IRealtimeNotifier>();
+        notifierMock
+            .Setup(n => n.BroadcastWorkstationEventAsync(It.IsAny<LiveWorkstationEventDto>()))
+            .Returns(Task.CompletedTask);
+
+        var telemetryMock = new Mock<ITelemetryService>();
+        telemetryMock
+            .Setup(t => t.ProcessHeartbeatAsync(It.IsAny<WorkstationHeartbeatDto>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var appController = new AppController(configMock.Object, notifierMock.Object);
+        var telemetryController = new TelemetryController(telemetryMock.Object, configMock.Object)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                    {
+                        new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+                        new Claim(ClaimTypes.Email, "staff@punnya.org")
+                    }, "TestAuth"))
+                }
+            }
+        };
+
+        // Act
+        await appController.BroadcastUpdateNotification(CancellationToken.None);
+        var heartbeatAction = await telemetryController.Heartbeat(new WorkstationHeartbeatDto
+        {
+            StationId = "ST-TEST",
+            ActiveProcess = "Google Chrome",
+            State = "ACTIVE"
+        }, CancellationToken.None);
+
+        // Assert
+        notifierMock.Verify(n => n.BroadcastWorkstationEventAsync(It.Is<LiveWorkstationEventDto>(
+            e => e.EventType == "APP_UPDATE" && e.StationId == "BROADCAST")), Times.Once);
+
+        var okResult = Assert.IsType<OkObjectResult>(heartbeatAction);
+        var payload = Assert.IsType<HeartbeatResponseDto>(okResult.Value);
+        Assert.True(payload.Success);
+        Assert.Equal("1.0.4", payload.LatestAppVersion);
+        Assert.NotNull(payload.UpdateBroadcastTimestampMs);
+        Assert.True(payload.UpdateBroadcastTimestampMs > 0);
     }
 }

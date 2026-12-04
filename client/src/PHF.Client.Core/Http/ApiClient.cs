@@ -382,14 +382,30 @@ public class ApiClient
 
     public async Task<bool> SendHeartbeatAsync(WorkstationHeartbeatDto heartbeat, CancellationToken ct = default)
     {
+        var result = await SendHeartbeatWithSignalAsync(heartbeat, ct);
+        return result?.Success ?? false;
+    }
+
+    public async Task<HeartbeatResponseDto?> SendHeartbeatWithSignalAsync(WorkstationHeartbeatDto heartbeat, CancellationToken ct = default)
+    {
         try
         {
             var response = await _httpClient.PostAsJsonAsync("/api/v1/telemetry/heartbeat", heartbeat, _jsonOptions, ct);
-            return response.IsSuccessStatusCode;
+            if (!response.IsSuccessStatusCode) return null;
+
+            try
+            {
+                return await response.Content.ReadFromJsonAsync<HeartbeatResponseDto>(_jsonOptions, ct)
+                    ?? new HeartbeatResponseDto { Success = true };
+            }
+            catch
+            {
+                return new HeartbeatResponseDto { Success = true };
+            }
         }
         catch
         {
-            return false;
+            return null;
         }
     }
 
@@ -750,8 +766,17 @@ public class ApiClient
             var response = await _httpClient.PostAsync("/api/v1/app/broadcast-update", null, ct);
             if (response.IsSuccessStatusCode)
             {
-                var content = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>(_jsonOptions, ct);
-                var msg = content != null && content.TryGetValue("message", out var m) ? m : "Update dialog alert sent to all active workstations.";
+                string msg = "Update dialog alert sent to all active workstations.";
+                try
+                {
+                    var content = await response.Content.ReadFromJsonAsync<Dictionary<string, System.Text.Json.JsonElement>>(_jsonOptions, ct);
+                    if (content != null && content.TryGetValue("message", out var m))
+                    {
+                        var text = m.ToString();
+                        if (!string.IsNullOrWhiteSpace(text)) msg = text;
+                    }
+                }
+                catch { }
                 return (true, msg, (int)response.StatusCode);
             }
 

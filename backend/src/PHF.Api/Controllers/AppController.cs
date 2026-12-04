@@ -9,6 +9,17 @@ namespace PHF.Api.Controllers;
 [Route("api/v1/[controller]")]
 public class AppController : ControllerBase
 {
+    private static long _lastBroadcastTimestampMs = 0;
+
+    public static long LastBroadcastTimestampMs => Volatile.Read(ref _lastBroadcastTimestampMs);
+
+    public static long RecordBroadcastTimestamp()
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Interlocked.Exchange(ref _lastBroadcastTimestampMs, nowMs);
+        return nowMs;
+    }
+
     private readonly IConfiguration _config;
     private readonly IRealtimeNotifier _realtimeNotifier;
 
@@ -44,6 +55,8 @@ public class AppController : ControllerBase
     public async Task<IActionResult> BroadcastUpdateNotification(CancellationToken cancellationToken)
     {
         var latest = _config["App:LatestVersion"] ?? "1.0.4";
+        var pushedAtMs = RecordBroadcastTimestamp();
+
         await _realtimeNotifier.BroadcastWorkstationEventAsync(new LiveWorkstationEventDto
         {
             StationId = "BROADCAST",
@@ -51,6 +64,11 @@ public class AppController : ControllerBase
             Details = $"A new update (v{latest}) is available with password view & self-reset support. Please update."
         });
 
-        return Ok(new { message = $"Update broadcast for version {latest} dispatched successfully." });
+        return Ok(new
+        {
+            message = $"Update broadcast for version {latest} dispatched successfully.",
+            latestVersion = latest,
+            pushedAtMs = pushedAtMs.ToString()
+        });
     }
 }

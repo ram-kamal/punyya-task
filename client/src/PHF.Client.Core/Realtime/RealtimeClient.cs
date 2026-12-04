@@ -24,6 +24,7 @@ public class RealtimeClient : IAsyncDisposable, IDisposable
     private bool _isDisposed = false;
     private string? _lastStationId;
     private string? _lastUserId;
+    private int _isReconnectLoopRunning = 0;
 
     public event Action<TaskResponseDto>? OnTaskAssigned;
     public event Action<Guid, string, string?>? OnTaskStatusChanged;
@@ -100,81 +101,102 @@ public class RealtimeClient : IAsyncDisposable, IDisposable
             OnLeaveUpdated?.Invoke(evt);
         });
 
-        _hubConnection.Reconnecting += _ =>
+        var connection = _hubConnection;
+
+        connection.Reconnecting += ex =>
         {
             OnConnectionStateChanged?.Invoke(false);
             return Task.CompletedTask;
         };
 
-        _hubConnection.Reconnected += async _ =>
+        connection.Reconnected += async connId =>
         {
             OnConnectionStateChanged?.Invoke(true);
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(_lastStationId))
-                {
-                    await _hubConnection.InvokeAsync("JoinStation", _lastStationId);
-                }
-                if (!string.IsNullOrWhiteSpace(_lastUserId))
-                {
-                    await _hubConnection.InvokeAsync("JoinUserGroup", _lastUserId);
-                }
-                // Automatically notify client to reload assignments upon reconnection
-                OnTaskAssigned?.Invoke(null!);
-            }
-            catch { }
+            await RejoinGroupsAndRefreshAsync(connection);
         };
 
-        _hubConnection.Closed += async (error) =>
+        connection.Closed += ex =>
         {
             OnConnectionStateChanged?.Invoke(false);
-            // Persistent background auto-reconnect loop: keep retrying forever until reconnected or disposed
-            while (!_isDisposed && (_hubConnection?.State == HubConnectionState.Disconnected))
+            if (!_isDisposed && ReferenceEquals(_hubConnection, connection))
             {
-                try
-                {
-                    await Task.Delay(5000);
-                    if (_isDisposed) break;
-                    if (_hubConnection != null)
-                    {
-                        await _hubConnection.StartAsync();
-                        OnConnectionStateChanged?.Invoke(true);
-                        if (!string.IsNullOrWhiteSpace(_lastStationId))
-                        {
-                            await _hubConnection.InvokeAsync("JoinStation", _lastStationId);
-                        }
-                        if (!string.IsNullOrWhiteSpace(_lastUserId))
-                        {
-                            await _hubConnection.InvokeAsync("JoinUserGroup", _lastUserId);
-                        }
-                        OnTaskAssigned?.Invoke(null!);
-                        break;
-                    }
-                }
-                catch
-                {
-                    // Continue retrying indefinitely
-                }
+                _ = EnsureConnectedLoopAsync(connection);
             }
+            return Task.CompletedTask;
         };
 
         try
         {
-            await _hubConnection.StartAsync(ct);
+            await connection.StartAsync(ct);
             OnConnectionStateChanged?.Invoke(true);
-
-            if (!string.IsNullOrWhiteSpace(stationId))
-            {
-                await _hubConnection.InvokeAsync("JoinStation", stationId, ct);
-            }
-            if (!string.IsNullOrWhiteSpace(userId))
-            {
-                await _hubConnection.InvokeAsync("JoinUserGroup", userId, ct);
-            }
+            await JoinConfiguredGroupsAsync(connection, stationId, userId, ct);
         }
         catch
         {
             OnConnectionStateChanged?.Invoke(false);
+            if (!_isDisposed && ReferenceEquals(_hubConnection, connection))
+            {
+                _ = EnsureConnectedLoopAsync(connection);
+            }
+        }
+    }
+
+    private async Task JoinConfiguredGroupsAsync(HubConnection connection, string? stationId, string? userId, CancellationToken ct = default)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(stationId))
+            {
+                await connection.InvokeAsync("JoinStation", stationId, ct);
+            }
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                await connection.InvokeAsync("JoinUserGroup", userId, ct);
+            }
+        }
+        catch { }
+    }
+
+    private async Task RejoinGroupsAndRefreshAsync(HubConnection connection)
+    {
+        await JoinConfiguredGroupsAsync(connection, _lastStationId, _lastUserId);
+        try
+        {
+            OnTaskAssigned?.Invoke(null!);
+        }
+        catch { }
+    }
+
+    private async Task EnsureConnectedLoopAsync(HubConnection connection)
+    {
+        if (Interlocked.CompareExchange(ref _isReconnectLoopRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            while (!_isDisposed && ReferenceEquals(_hubConnection, connection) && connection.State == HubConnectionState.Disconnected)
+            {
+                try
+                {
+                    await Task.Delay(5000);
+                    if (_isDisposed || !ReferenceEquals(_hubConnection, connection)) break;
+
+                    await connection.StartAsync();
+                    OnConnectionStateChanged?.Invoke(true);
+                    await RejoinGroupsAndRefreshAsync(connection);
+                    break;
+                }
+                catch
+                {
+                    // Continue retrying until connected or disposed
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isReconnectLoopRunning, 0);
         }
     }
 
