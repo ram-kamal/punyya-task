@@ -3558,12 +3558,23 @@ public partial class MainWindow : Window
 
         if (OperatingSystem.IsWindows())
         {
-            await using var fs = new FileStream(destinationPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var magic = new byte[2];
-            var read = await fs.ReadAsync(magic, 0, 2);
-            if (read < 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
+            await using (var fs = new FileStream(destinationPath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                throw new InvalidOperationException("Downloaded file is not a valid Windows executable.");
+                var magic = new byte[2];
+                var read = await fs.ReadAsync(magic, 0, 2);
+                if (read < 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
+                {
+                    throw new InvalidOperationException("Downloaded file is not a valid Windows executable.");
+                }
+            }
+
+            var downloadedVerInfo = FileVersionInfo.GetVersionInfo(destinationPath);
+            var downloadedVersion = downloadedVerInfo.FileVersion ?? downloadedVerInfo.ProductVersion?.Split('+')[0];
+            if (!string.IsNullOrWhiteSpace(downloadedVersion) && !IsNewerVersion(downloadedVersion, CurrentAppVersion))
+            {
+                try { File.Delete(destinationPath); } catch { }
+                throw new InvalidOperationException(
+                    $"Download server still hosts v{downloadedVersion} (same/older than v{CurrentAppVersion}). Please upload the latest portal zip to cPanel.");
             }
         }
     }
