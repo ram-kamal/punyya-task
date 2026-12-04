@@ -24,7 +24,7 @@ import { getAppVersion } from '@/lib/api';
 
 export default function DownloadPage() {
   const [selectedOS, setSelectedOS] = useState<'mac' | 'windows' | 'android'>('windows');
-  const [appVersion, setAppVersion] = useState<string>('1.0.3');
+  const [appVersion, setAppVersion] = useState<string>('1.0.4');
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -382,31 +382,31 @@ export default function DownloadPage() {
                         <Smartphone className="w-7 h-7" />
                       </div>
                       <div>
-                        <h3 className="text-2xl font-black text-white tracking-tight">Punnya Attendance APK</h3>
-                        <p className="text-xs text-rose-300/80 font-medium">Auto Office Wi-Fi Shift Detection • GPS Geo-Fence • Tasks &amp; Hours</p>
+                        <h3 className="text-2xl font-black text-white tracking-tight">Punnya Heart Desk APK <span className="text-xs font-bold text-emerald-400 align-middle ml-1">v1.1.0</span></h3>
+                        <p className="text-xs text-rose-300/80 font-medium">Office Wi-Fi &amp; Geo-Fence • Leaves • Tasks • Password Self-Reset</p>
                       </div>
                     </div>
 
                     <p className="text-sm text-slate-300 leading-relaxed">
-                      Dedicated mobile attendance companion for clinic and hospital staff. Automatically marks shift login upon entering and connecting to the office Wi-Fi, features a drop-in clock-out button, tracks total daily hours worked, and displays assigned tasks.
+                      Dedicated mobile attendance companion for clinic and remote staff. Verifies physical office Wi-Fi &amp; GPS geo-fence (with anti-mock GPS blocking), manages tasks &amp; deliverable links, submits leave requests, and includes password viewing &amp; reset.
                     </p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300 pt-2">
                       <div className="flex items-center space-x-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Auto Clock-in via Office Wi-Fi</span>
+                        <span>Office Wi-Fi &amp; Geo-Fence Gate</span>
                       </div>
                       <div className="flex items-center space-x-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Drop-in 1-Tap Clock-Out</span>
+                        <span>Leaves Center &amp; Deliverable Proof</span>
                       </div>
                       <div className="flex items-center space-x-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Live Shift Timer &amp; Worked Hours</span>
+                        <span>Live Shift Timer &amp; Fleet Heartbeat</span>
                       </div>
                       <div className="flex items-center space-x-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Assigned Tasks &amp; Status Updates</span>
+                        <span>Password View &amp; Self-Reset</span>
                       </div>
                     </div>
                   </div>
